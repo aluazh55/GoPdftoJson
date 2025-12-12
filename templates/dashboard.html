@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Финансовый дашборд</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #f9f9f9; margin: 0; padding: 20px; }
+        .container { max-width: 1300px; margin: 0 auto; }
+        h1 { text-align: center; color: #2c3e50; margin-bottom: 10px; }
+        .filters { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); margin-bottom: 25px; display: flex; flex-wrap: wrap; gap: 15px; align-items: center; justify-content: center; }
+        .date-group { display: flex; gap: 8px; align-items: center; }
+        .date-group label { font-weight: bold; color: #495057; }
+        select { padding: 10px; border-radius: 8px; border: 1px solid #ddd; font-size: 15px; min-width: 70px; }
+        button { padding: 10px 16px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; }
+        .btn-apply { background: #28a745; color: white; }
+        .btn-apply:hover { background: #218838; }
+        .btn-clear { background: #6c757d; color: white; }
+        .btn-clear:hover { background: #5a6268; }
+        .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; margin: 30px 0; }
+        .card { background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); text-align: center; }
+        .positive { color: #28a745; font-size: 2em; font-weight: bold; }
+        .negative { color: #dc3545; font-size: 2em; font-weight: bold; }
+        table { width: 100%; border-collapse: collapse; background: white; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        th { background: #343a40; color: white; padding: 15px; }
+        td { padding: 12px 15px; border-bottom: 1px solid #eee; }
+        .amount.earned { color: #28a745; font-weight: bold; }
+        .amount.spent { color: #dc3545; font-weight: bold; }
+        .kaspi { background-color: #fff8e1; }
+        .halyk { background-color: #f8f0fc; }
+        .footer-links { text-align: center; margin-top: 30px; font-size: 15px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>Мои финансы</h1>
+
+    <div style="position:absolute; top:20px; right:20px;">
+        Привет, <b>{{.current_user.username}}</b> |
+        <a href="/logout">Выйти</a>
+    </div>
+
+    <div class="filters">
+        <div>
+            <label>Банк:</label>
+            <select id="bank">
+                <option value="">Все</option>
+                <option value="kaspi" {{if eq .bank_filter "kaspi"}}selected{{end}}>Kaspi</option>
+                <option value="halyk" {{if eq .bank_filter "halyk"}}selected{{end}}>Halyk</option>
+            </select>
+        </div>
+
+        <div class="date-group">
+            <label>От:</label>
+            <select id="from_day">
+                <option value="">ДД</option>
+                {{range .days}}
+                <option value="{{.}}" {{if eq $.from_day (printf "%d" .)}}selected{{end}}>{{printf "%02d" .}}</option>
+                {{end}}
+            </select>
+            <select id="from_month">
+                <option value="">ММ</option>
+                {{range .months}}
+                <option value="{{.}}" {{if eq $.from_month (printf "%d" .)}}selected{{end}}>{{printf "%02d" .}}</option>
+                {{end}}
+            </select>
+            <select id="from_year">
+                <option value="">ГГГГ</option>
+                {{range .years}}
+                <option value="{{.}}" {{if eq $.from_year (printf "%d" .)}}selected{{end}}>{{.}}</option>
+                {{end}}
+            </select>
+        </div>
+
+        <div class="date-group">
+            <label>До:</label>
+            <select id="to_day">
+                <option value="">ДД</option>
+                {{range .days}}
+                <option value="{{.}}" {{if eq $.to_day (printf "%d" .)}}selected{{end}}>{{printf "%02d" .}}</option>
+                {{end}}
+            </select>
+            <select id="to_month">
+                <option value="">ММ</option>
+                {{range .months}}
+                <option value="{{.}}" {{if eq $.to_month (printf "%d" .)}}selected{{end}}>{{printf "%02d" .}}</option>
+                {{end}}
+            </select>
+            <select id="to_year">
+                <option value="">ГГГГ</option>
+                {{range .years}}
+                <option value="{{.}}" {{if eq $.to_year (printf "%d" .)}}selected{{end}}>{{.}}</option>
+                {{end}}
+            </select>
+        </div>
+
+        <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+            <label>Категории:</label>
+            {{range .categories}}
+            <label style="font-weight: normal; margin: 0 8px; cursor: pointer;">
+                <input type="checkbox" value="{{.}}" onchange="applyFilter()"
+                       {{if contains $.selected_categories .}}checked{{end}}>
+                {{.}}
+            </label>
+            {{end}}
+        </div>
+
+        <button class="btn-apply" onclick="applyFilter()">Применить</button>
+        <button class="btn-clear" onclick="clearFilter()">Очистить</button>
+    </div>
+
+    <div class="summary">
+        <div class="card">
+            <h3>Доходы</h3>
+            <div class="positive">+{{printf "%.0f" .total_earned}} ₸</div>
+        </div>
+        <div class="card">
+            <h3>Расходы</h3>
+            <div class="negative">-{{printf "%.0f" .total_spent}} ₸</div>
+        </div>
+        <div class="card">
+            <h3>Баланс</h3>
+            <div class="{{if ge .net_balance 0.0}}positive{{else}}negative{{end}}">
+                {{printf "%.0f" .net_balance}} ₸
+            </div>
+        </div>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Дата</th>
+                <th>Банк</th>
+                <th>Тип</th>
+                <th>Описание</th>
+                <th>Сумма</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .transactions}}
+            <tr class="{{.bank}}">
+                <td>{{.date}}</td>
+                <td>{{capitalize .bank}}</td>
+                <td>{{if .type}}{{.type}}{{else}}—{{end}}</td>
+                <td>{{.description}}</td>
+                <td class="amount {{if gt .amount 0.0}}earned{{else}}spent{{end}}">
+                    {{printf "%.0f" .amount}} ₸
+                </td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
+
+    <div class="footer-links">
+        <a href="/index">Загрузить выписку</a> •
+        <a href="/transactions">Все транзакции</a>
+    </div>
+</div>
+
+<script>
+function applyFilter() {
+    const params = new URLSearchParams();
+
+    // Банк
+    const bank = document.getElementById('bank').value;
+    if (bank) params.append('bank', bank);
+
+    // Даты
+    ['from', 'to'].forEach(prefix => {
+        const day = document.getElementById(prefix + '_day').value;
+        const month = document.getElementById(prefix + '_month').value;
+        const year = document.getElementById(prefix + '_year').value;
+        if (day) params.append(prefix + '_day', day);
+        if (month) params.append(prefix + '_month', month);
+        if (year) params.append(prefix + '_year', year);
+    });
+
+    // Категории (множественный выбор)
+    const selectedCats = Array.from(document.querySelectorAll('input[type="checkbox"]:checked'))
+                              .map(cb => cb.value);
+    if (selectedCats.length > 0) {
+        params.append('categories', selectedCats.join(','));
+    }
+
+    window.location.href = '/dashboard?' + params.toString();
+}
+
+function clearFilter() {
+    window.location.href = '/dashboard';
+}
+</script>
+</body>
+</html>

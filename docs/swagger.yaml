@@ -1,0 +1,45 @@
+basePath: /
+host: localhost:5000
+info:
+  contact: {}
+  description: Сервис для загрузки и парсинга PDF-выписок (Kaspi, Halyk) и анализа
+    транзакций.
+  title: Bank Statement Parser API
+  version: "1.0"
+paths:
+  /parse-pdf:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Принимает PDF-файл выписки (Kaspi или Halyk), парсит его и сохраняет
+        транзакции в MongoDB.
+      parameters:
+      - description: PDF-файл банковской выписки
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Успешный парсинг и сохранение
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: 'Ошибка: Не предоставлен файл или неверный тип файла'
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "405":
+          description: 'Ошибка: Метод не разрешен'
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Загрузка и парсинг выписки PDF
+      tags:
+      - files
+swagger: "2.0"

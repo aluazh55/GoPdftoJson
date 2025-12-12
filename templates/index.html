@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Парсер выписок Kaspi и Halyk</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .drag-over {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+        }
+        .table-container {
+            max-height: 70vh;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen py-12">
+    <header class="max-w-6xl mx-auto px-4 mb-8">
+        <nav class="flex justify-between items-center">
+            <a href="/dashboard" class="text-blue-600 hover:text-blue-800">Посмотреть итоги (доходы/расходы)</a>
+            <div>
+                Привет, <b>{{.current_user.username}}</b> |
+                <a href="/logout" class="text-blue-600 hover:text-blue-800">Выйти</a>
+            </div>
+        </nav>
+    </header>
+
+    <div class="max-w-6xl mx-auto px-4">
+        <h1 class="text-4xl font-bold text-center text-gray-800 mb-8">
+            Парсер банковских выписок PDF
+        </h1>
+        <p class="text-center text-gray-600 mb-10">
+            Поддерживаются выписки Kaspi Bank и Halyk Bank
+        </p>
+
+        <!-- Зона загрузки -->
+        <div id="dropZone"
+             class="border-4 border-dashed border-gray-300 rounded-xl p-12 text-center cursor-pointer transition-all mb-8"
+             ondrop="handleDrop(event)"
+             ondragover="handleDragOver(event)"
+             ondragleave="handleDragLeave(event)"
+             onclick="document.getElementById('fileInput').click()">
+            <svg class="mx-auto h-16 w-16 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12">
+                </path>
+            </svg>
+            <p class="mt-4 text-xl text-gray-600">Перетащите PDF сюда или кликните для выбора</p>
+            <p class="mt-2 text-sm text-gray-500">Только файлы .pdf</p>
+            <input type="file" id="fileInput" accept=".pdf" class="hidden" onchange="handleFileSelect(event)">
+        </div>
+
+        <!-- Кнопка загрузки и индикатор -->
+        <div class="text-center mb-8">
+            <button id="uploadBtn" onclick="uploadFile()"
+                    class="px-8 py-3 bg-blue-600 text-white font-medium rounded-lg shadow hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition">
+                Загрузить и распарсить
+            </button>
+            <p id="status" class="mt-4 text-lg font-medium"></p>
+        </div>
+
+        <!-- Результат -->
+        <div id="result" class="hidden">
+            <div class="bg-white rounded-xl shadow-lg p-6 mb-6">
+                <h2 class="text-2xl font-semibold text-gray-800 mb-4">
+                    Результат парсинга
+                </h2>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="bg-blue-50 p-4 rounded-lg">
+                        <p class="text-sm text-gray-600">Банк</p>
+                        <p id="bankName" class="text-xl font-bold text-blue-700"></p>
+                    </div>
+                    <div class="bg-green-50 p-4 rounded-lg">
+                        <p class="text-sm text-gray-600">Найдено транзакций</p>
+                        <p id="count" class="text-xl font-bold text-green-700"></p>
+                    </div>
+                    <div class="bg-purple-50 p-4 rounded-lg">
+                        <p class="text-sm text-gray-600">Дата загрузки</p>
+                        <p id="timestamp" class="text-xl font-bold text-purple-700"></p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-lg overflow-hidden">
+                <div class="table-container">
+                    <table class="w-full text-sm text-left">
+                        <thead class="text-xs uppercase bg-gray-700 text-gray-100 sticky top-0">
+                            <tr>
+                                <th class="px-6 py-4">Дата</th>
+                                <th class="px-6 py-4">Сумма</th>
+                                <th class="px-6 py-4">Тип / Описание</th>
+                                <th class="px-6 py-4">Детали</th>
+                            </tr>
+                        </thead>
+                        <tbody id="transactionsTable"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="mt-6 text-center">
+                <button onclick="exportToCSV()"
+                        class="px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 transition">
+                    Экспорт в CSV
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let selectedFile = null;
+
+        function handleDragOver(e) {
+            e.preventDefault();
+            e.currentTarget.classList.add('drag-over');
+        }
+
+        function handleDragLeave(e) {
+            e.currentTarget.classList.remove('drag-over');
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            e.currentTarget.classList.remove('drag-over');
+            const files = e.dataTransfer.files[0];
+            if (files && files.type === "application/pdf") {
+                selectedFile = files;
+                document.getElementById('status').textContent = `Выбран: ${files.name}`;
+            } else {
+                alert("Пожалуйста, загрузите только PDF-файл");
+            }
+        }
+
+        function handleFileSelect(e) {
+            const file = e.target.files[0];
+            if (file && file.type === "application/pdf") {
+                selectedFile = file;
+                document.getElementById('status').textContent = `Выбран: ${file.name}`;
+            } else {
+                alert("Только PDF файлы разрешены");
+            }
+        }
+
+        async function uploadFile() {
+            if (!selectedFile) {
+                alert("Сначала выберите PDF-файл");
+                return;
+            }
+
+            const uploadBtn = document.getElementById('uploadBtn');
+            const status = document.getElementById('status');
+            uploadBtn.disabled = true;
+            status.textContent = "Загрузка и парсинг...";
+            status.className = "mt-4 text-lg font-medium text-blue-600";
+
+            const formData = new FormData();
+            formData.append("file", selectedFile);
+
+            try {
+                const response = await fetch("/parse-pdf", {
+                    method: "POST",
+                    body: formData
+                });
+
+                const result = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(result.error || "Ошибка сервера");
+                }
+
+                displayResult(result);
+                status.textContent = `Успешно распаршено ${result.total_transactions} транзакций`;
+                status.className = "mt-4 text-lg font-medium text-green-600";
+            } catch (err) {
+                status.textContent = `Ошибка: ${err.message}`;
+                status.className = "mt-4 text-lg font-medium text-red-600";
+                console.error(err);
+            } finally {
+                uploadBtn.disabled = false;
+            }
+        }
+
+        function displayResult(data) {
+            document.getElementById('result').classList.remove('hidden');
+
+            document.getElementById('bankName').textContent =
+                data.bank === 'kaspi' ? 'Kaspi Bank' : 'Halyk Bank';
+
+            document.getElementById('count').textContent = data.total_transactions;
+            document.getElementById('timestamp').textContent = new Date().toLocaleString('ru-RU');
+
+            const tbody = document.getElementById('transactionsTable');
+            tbody.innerHTML = "";
+
+            data.transactions.forEach(t => {
+                const tr = document.createElement('tr');
+                tr.className = "bg-white border-b hover:bg-gray-50";
+
+                if (data.bank === 'kaspi') {
+                    const amountClass = t.amount.startsWith('+') ? 'text-green-600' : 'text-red-600';
+                    tr.innerHTML = `
+                        <td class="px-6 py-4">${t.date}</td>
+                        <td class="px-6 py-4 font-medium ${amountClass}">${t.amount} ₸</td>
+                        <td class="px-6 py-4">${t.transaction}</td>
+                        <td class="px-6 py-4 text-gray-700">${t.details}</td>
+                    `;
+                } else { // halyk
+                    const amountClass = parseFloat(t.transaction_amount.replace(',', '.')) > 0 ? 'text-green-600' : 'text-red-600';
+                    tr.innerHTML = `
+                        <td class="px-6 py-4">${t.date_of_transaction}<br><small class="text-gray-500">обработка: ${t.date_of_processing}</small></td>
+                        <td class="px-6 py-4 font-medium ${amountClass}">${t.transaction_amount} ${t.transaction_currency}</td>
+                        <td class="px-6 py-4">${t.transaction_description.split(' ')[0] || ''}</td>
+                        <td class="px-6 py-4 text-gray-700">${t.transaction_description}</td>
+                    `;
+                }
+                tbody.appendChild(tr);
+            });
+        }
+
+        function exportToCSV() {
+            const rows = [["Дата", "Сумма", "Тип", "Описание"]];
+            document.querySelectorAll('#transactionsTable tr').forEach(tr => {
+                const cells = Array.from(tr.cells).map(c => c.innerText.replace(/\s+/g, ' ').trim());
+                rows.push(cells);
+            });
+
+            const csv = rows.map(r => r.join(";")).join("\n");
+            const blob = new Blob(["\uFEFF" + csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `выписка_${new Date().toISOString().slice(0,10)}.csv`;
+            a.click();
+        }
+    </script>
+</body>
+</html>

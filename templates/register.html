@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Регистрация</title>
+    <style>body{font-family:Arial;background:#f0f2f5;padding:50px;text-align:center}</style>
+</head>
+<body>
+<h2>Создать аккаунт</h2>
+{{if .error}}
+        <p style="color:red; font-weight:bold;">{{.error}}</p>
+    {{end}}
+<form method="post">
+    <input type="text" name="username" placeholder="Придумайте имя" required><br><br>
+    <input type="password" name="password" placeholder="Придумайте пароль" required><br><br>
+    <button type="submit">Зарегистрироваться</button>
+</form>
+<p><a href="/login">Уже есть аккаунт? Войти</a></p>
+</body>
+</html>

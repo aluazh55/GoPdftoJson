@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Вход</title>
+    <style>body{font-family:Arial;background:#f0f2f5;padding:50px;text-align:center}</style>
+</head>
+<body>
+<h2>Вход в личный кабинет</h2>
+{{if .error}}
+        <p style="color:red; font-weight:bold;">{{.error}}</p>
+    {{end}}
+<form method="post">
+    <input type="text" name="username" placeholder="Имя пользователя" required><br><br>
+    <input type="password" name="password" placeholder="Пароль" required><br><br>
+    <button type="submit">Войти</button>
+</form>
+<p><a href="/register">Ещё нет аккаунта? Зарегистрироваться</a></p>
+</body>
+</html>

@@ -1,0 +1,64 @@
+{
+    "swagger": "2.0",
+    "info": {
+        "description": "Сервис для загрузки и парсинга PDF-выписок (Kaspi, Halyk) и анализа транзакций.",
+        "title": "Bank Statement Parser API",
+        "contact": {},
+        "version": "1.0"
+    },
+    "host": "localhost:5000",
+    "basePath": "/",
+    "paths": {
+        "/parse-pdf": {
+            "post": {
+                "description": "Принимает PDF-файл выписки (Kaspi или Halyk), парсит его и сохраняет транзакции в MongoDB.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "files"
+                ],
+                "summary": "Загрузка и парсинг выписки PDF",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "PDF-файл банковской выписки",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Успешный парсинг и сохранение",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Ошибка: Не предоставлен файл или неверный тип файла",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "405": {
+                        "description": "Ошибка: Метод не разрешен",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
