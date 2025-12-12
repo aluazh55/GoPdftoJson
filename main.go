@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 
 	_ "pdfparser/docs" // <--- ВАЖНО: Измените "FinalPDFtoJson" на имя вашего модуля!
 
@@ -25,6 +26,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rs/zerolog"
+
 	"github.com/ledongthuc/pdf"
 
 	"go.mongodb.org/mongo-driver/bson"
@@ -33,6 +36,84 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 	"golang.org/x/crypto/bcrypt"
 )
+
+// SeqWrite реализует io.Writer для отправки логов в Seq.
+type SeqWrite struct {
+	URL string
+}
+
+// Write принимает байты лога от zerolog, форматирует их в CLEF-пакет
+// и отправляет в Seq по HTTP.
+func (w *SeqWrite) Write(p []byte) (n int, err error) {
+	var logEvent map[string]interface{}
+	if err := json.Unmarshal(p, &logEvent); err != nil {
+		return len(p), nil
+	}
+
+	clefEvent := make(map[string]interface{})
+
+	// --- Сообщение ---
+	msg := "Log message missing"
+	if m, ok := logEvent["message"]; ok {
+		msg = fmt.Sprintf("%v", m)
+		delete(logEvent, "message")
+	}
+	clefEvent["@m"] = msg
+	clefEvent["MessageTemplate"] = msg
+
+	// --- Уровень ---
+	level := "Information"
+	if lvl, ok := logEvent["level"].(string); ok {
+		level = strings.Title(lvl)
+		delete(logEvent, "level")
+	}
+	clefEvent["@l"] = level
+
+	// --- Время ---
+	timestamp := time.Now().UTC().Format(time.RFC3339Nano)
+	if t, ok := logEvent["time"]; ok {
+		timestamp = fmt.Sprintf("%v", t)
+		delete(logEvent, "time")
+	}
+	clefEvent["@t"] = timestamp
+	clefEvent["Timestamp"] = timestamp
+
+	// --- Остальные свойства ---
+	for k, v := range logEvent {
+		clefEvent[k] = v
+	}
+
+	// --- Формируем payload ---
+	payload := map[string]interface{}{
+		"Events": []map[string]interface{}{clefEvent},
+	}
+
+	jsonPayload, err := json.Marshal(payload)
+	if err != nil {
+		return 0, err
+	}
+
+	// --- Отправка в Seq ---
+	req, err := http.NewRequest("POST", w.URL, bytes.NewBuffer(jsonPayload))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(resp.Body)
+		return 0, fmt.Errorf("Seq returned %d: %s", resp.StatusCode, string(body))
+	}
+
+	return len(p), nil
+}
 
 // Models
 type User struct {
@@ -89,6 +170,8 @@ var (
 	usersCol        *mongo.Collection
 	templates       *template.Template
 	sessions        = make(map[string]string) // sessionID -> userID
+	seqLogger       zerolog.Logger
+	seqURL          = "http://localhost:5341/api/events/raw" // Убедитесь, что это ваш адрес Seq
 )
 
 // @title Bank Statement Parser API
@@ -97,6 +180,15 @@ var (
 // @host localhost:5000
 // @BasePath /
 func main() {
+
+	// Создаем наш writer, который отправляет HTTP-запрос
+	seqWriter := &SeqWrite{URL: seqURL}
+
+	// Создаем MultiLevelWriter, который пишет в консоль (os.Stdout) и в Seq
+	multiWriter := zerolog.MultiLevelWriter(os.Stdout, seqWriter)
+
+	// Инициализируем логгер
+	seqLogger = zerolog.New(multiWriter).With().Timestamp().Logger()
 	// Connect to MongoDB
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -119,6 +211,7 @@ func main() {
 	usersCol = db.Collection("users")
 
 	log.Println("✅ Successfully connected to MongoDB")
+	seqLogger.Info().Msg("✅ Successfully connected to MongoDB")
 
 	// Parse templates
 	templates = template.Must(template.New("").Funcs(funcMap).ParseGlob("templates/*.html"))
@@ -469,8 +562,20 @@ func parsePDFHandler(w http.ResponseWriter, r *http.Request) {
 
 	userID, _ := getCurrentUserID(r)
 
+	// --> ВСТАВИТЬ СЮДА: Начало процесса
+	seqLogger.Info().
+		Str("UserID", userID.Hex()).
+		Str("IP", r.RemoteAddr).
+		Msg("Starting PDF parsing process")
+
 	file, header, err := r.FormFile("file")
 	if err != nil {
+		// --> ВСТАВИТЬ СЮДА: Логирование ошибки (Нет файла)
+		seqLogger.Error().
+			Str("UserID", userID.Hex()).
+			Err(err).
+			Msg("Failed to read file from request") // Используйте эту строку
+
 		json.NewEncoder(w).Encode(map[string]string{"error": "No file provided"})
 		return
 	}
