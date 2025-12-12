@@ -125,30 +125,60 @@
         </div>
     </div>
 
-    <table>
-        <thead>
-            <tr>
-                <th>Дата</th>
-                <th>Банк</th>
-                <th>Тип</th>
-                <th>Описание</th>
-                <th>Сумма</th>
-            </tr>
-        </thead>
-        <tbody>
-            {{range .transactions}}
-            <tr class="{{.bank}}">
-                <td>{{.date}}</td>
-                <td>{{capitalize .bank}}</td>
-                <td>{{if .type}}{{.type}}{{else}}—{{end}}</td>
-                <td>{{.description}}</td>
-                <td class="amount {{if gt .amount 0.0}}earned{{else}}spent{{end}}">
-                    {{printf "%.0f" .amount}} ₸
-                </td>
-            </tr>
-            {{end}}
-        </tbody>
-    </table>
+<!-- Кнопка добавления -->
+<div style="text-align: right; margin: 20px 0;">
+    <button class="btn-apply" onclick="openModal()">+ Добавить транзакцию</button>
+</div>
+
+<table>
+ <thead>
+     <tr>
+         <th>Дата</th>
+         <th>Банк</th>
+         <th>Тип</th>
+         <th>Описание</th>
+         <th>Сумма</th>
+         <th style="width:140px;">Действия</th>
+     </tr>
+ </thead>
+ <tbody>
+     {{range .transactions}}
+     <tr class="{{.bank}}">
+         <td>{{.date}}</td>
+         <td>{{capitalize .bank}}</td>
+         <td>{{if .type}}{{.type}}{{else}}—{{end}}</td>
+         <td>{{.description}}</td>
+         <td class="amount {{if gt .amount 0.0}}earned{{else}}spent{{end}}">
+             {{printf "%.0f" .amount}} ₸
+         </td>
+         <td style="white-space: nowrap; text-align: center;">
+             <!-- Кнопка редактирования -->
+             <button type="button"
+                     class="edit-btn"
+                     data-id="{{._id}}"
+                     data-date="{{.date}}"
+                     data-bank="{{.bank}}"
+                     data-type="{{or .type ""}}"
+                     data-desc="{{.description}}"
+                     data-amount="{{.amount}}"
+                     style="background:none;border:none;color:#007bff;cursor:pointer;font-size:14px;padding:4px 8px;">
+                 Редактировать
+             </button>
+
+             <!-- Форма удаления -->
+             <form method="POST" action="/transaction/delete" style="display:inline;margin:0;"
+                   onsubmit="return confirm('Удалить эту транзакцию?')">
+                 <input type="hidden" name="id" value="{{._id}}">
+                 <button type="submit"
+                         style="background:none;border:none;color:#dc3545;cursor:pointer;font-size:14px;padding:4px 8px;">
+                     Удалить
+                 </button>
+             </form>
+         </td>
+     </tr>
+     {{end}}
+ </tbody>
+</table>
 
     <div class="footer-links">
         <a href="/index">Загрузить выписку</a> •
@@ -156,27 +186,125 @@
     </div>
 </div>
 
+<!-- Модальное окно -->
+<div id="transactionModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:1000; justify-content:center; align-items:center;">
+    <div style="background:white; padding:30px; border-radius:12px; width:90%; max-width:500px;">
+        <h2 id="modalTitle">Добавить транзакцию</h2>
+        <form id="transactionForm" method="POST">
+            <input type="hidden" name="id" id="editId">
+
+            <div style="margin:15px 0;">
+                <label>Дата:</label><br>
+                <input type="date" name="date" id="dateInput" required style="padding:10px; width:100%; border-radius:8px; border:1px solid #ccc;">
+            </div>
+
+            <div style="margin:15px 0;">
+                <label>Банк:</label><br>
+                <select name="bank" id="bankInput" required style="padding:10px; width:100%;">
+                    <option value="kaspi">Kaspi</option>
+                    <option value="halyk">Halyk</option>
+                    <option value="cash">Наличные</option>
+                    <option value="other">Другое</option>
+                </select>
+            </div>
+
+            <div style="margin:15px 0;">
+                <label>Тип:</label><br>
+                <select name="type" id="typeInput" required style="padding:10px; width:100%;">
+                    <option value="Replenishment">Пополнение</option>
+                    <option value="Transfers">Перевод</option>
+                    <option value="Payment">Оплата</option>
+                    <option value="Purchases">Покупки</option>
+                    <option value="Expense">Расход</option>
+                </select>
+            </div>
+
+            <div style="margin:15px 0;">
+                <label>Описание:</label><br>
+                <input type="text" name="description" id="descInput" placeholder="Магазин, перевод и т.д." style="padding:10px; width:100%;">
+            </div>
+
+            <div style="margin:15px 0;">
+                <label>Сумма (₸):</label><br>
+                <input type="number" step="0.01" name="amount" id="amountInput" required style="padding:10px; width:100%;">
+                <small>Положительная — доход, отрицательная — расход</small>
+            </div>
+
+            <div style="text-align:right; margin-top:20px;">
+                <button type="button" onclick="closeModal()" style="padding:10px 20px; margin-right:10px;">Отмена</button>
+                <button type="submit" class="btn-apply">Сохранить</button>
+            </div>
+        </form>
+    </div>
+</div>
 <script>
+// === 1. Открытие модалки для новой транзакции ===
+function openModal() {
+    document.getElementById("modalTitle").textContent = "Добавить транзакцию";
+    document.getElementById("transactionForm").action = "/transaction/create";
+    document.getElementById("transactionForm").reset();
+    document.getElementById("editId").value = "";
+    document.getElementById("dateInput").valueAsDate = new Date(); // сегодня
+    document.getElementById("transactionModal").style.display = "flex";
+}
+
+// === 2. Редактирование транзакции (через data-атрибуты) ===
+document.querySelectorAll('.edit-btn').forEach(btn => {
+    btn.addEventListener('click', function () {
+        const id      = this.dataset.id;
+        const dateStr = this.dataset.date;      // формат: 15.12.2025
+        const bank    = this.dataset.bank;
+        const typeVal = this.dataset.type || '';
+        const desc    = this.dataset.desc || '';
+        const amount  = parseFloat(this.dataset.amount);
+
+        document.getElementById("modalTitle").textContent = "Редактировать транзакцию";
+        document.getElementById("transactionForm").action = "/transaction/update";
+        document.getElementById("editId").value = id;
+
+        // Преобразуем 15.12.2025 → 2025-12-15 для input[type=date]
+        const [day, month, year] = dateStr.split('.');
+        const isoDate = `${year.padStart(4, '20')}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+        document.getElementById("dateInput").value = isoDate;
+
+        document.getElementById("bankInput").value = bank;
+        document.getElementById("typeInput").value = typeVal;
+        document.getElementById("descInput").value = desc;
+        document.getElementById("amountInput").value = amount;
+
+        document.getElementById("transactionModal").style.display = "flex";
+    });
+});
+
+// === 3. Закрытие модалки ===
+function closeModal() {
+    document.getElementById("transactionModal").style.display = "none";
+}
+
+// Закрытие по клику на тёмную область
+window.addEventListener('click', function (e) {
+    const modal = document.getElementById("transactionModal");
+    if (e.target === modal) closeModal();
+});
+
+// === 4. Фильтры (твой старый код, оставляем без изменений) ===
 function applyFilter() {
     const params = new URLSearchParams();
 
-    // Банк
     const bank = document.getElementById('bank').value;
     if (bank) params.append('bank', bank);
 
-    // Даты
     ['from', 'to'].forEach(prefix => {
-        const day = document.getElementById(prefix + '_day').value;
+        const day   = document.getElementById(prefix + '_day').value;
         const month = document.getElementById(prefix + '_month').value;
-        const year = document.getElementById(prefix + '_year').value;
-        if (day) params.append(prefix + '_day', day);
+        const year  = document.getElementById(prefix + '_year').value;
+        if (day)   params.append(prefix + '_day', day);
         if (month) params.append(prefix + '_month', month);
-        if (year) params.append(prefix + '_year', year);
+        if (year)  params.append(prefix + '_year', year);
     });
 
-    // Категории (множественный выбор)
     const selectedCats = Array.from(document.querySelectorAll('input[type="checkbox"]:checked'))
-                              .map(cb => cb.value);
+                             .map(cb => cb.value);
     if (selectedCats.length > 0) {
         params.append('categories', selectedCats.join(','));
     }

@@ -42,4 +42,245 @@ paths:
       summary: Загрузка и парсинг выписки PDF
       tags:
       - files
+      - parsing
+  /transaction/create:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Добавляет новую транзакцию вручную
+      parameters:
+      - description: Дата (YYYY-MM-DD или DD.MM.YYYY)
+        in: formData
+        name: date
+        required: true
+        type: string
+      - description: kaspi | halyk | cash | other
+        in: formData
+        name: bank
+        required: true
+        type: string
+      - description: Replenishment | Expense | Payment | Transfers | Purchases
+        in: formData
+        name: type
+        required: true
+        type: string
+      - description: Описание
+        in: formData
+        name: description
+        type: string
+      - description: Сумма (положительная — доход, отрицательная — расход)
+        in: formData
+        name: amount
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "303":
+          description: Редирект на дашборд
+          schema:
+            type: string
+        "400":
+          description: Неверные данные
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "405":
+          description: Метод не разрешён
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Ошибка сервера
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - CookieAuth: []
+      summary: Создать ручную транзакцию
+      tags:
+      - transactions
+  /transaction/delete:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Удаляет только свою транзакцию
+      parameters:
+      - description: ID транзакции (24 hex символа)
+        in: formData
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "303":
+          description: Редирект
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "405":
+          description: Method Not Allowed
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - CookieAuth: []
+      summary: Удалить транзакцию
+      tags:
+      - transactions
+  /transaction/update:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Редактирование своей транзакции
+      parameters:
+      - description: ID транзакции (24 hex символа)
+        in: formData
+        name: id
+        required: true
+        type: string
+      - description: Новая дата
+        in: formData
+        name: date
+        required: true
+        type: string
+      - description: Новый банк
+        in: formData
+        name: bank
+        required: true
+        type: string
+      - description: Новый тип
+        in: formData
+        name: type
+        required: true
+        type: string
+      - description: Новое описание
+        in: formData
+        name: description
+        type: string
+      - description: Новая сумма
+        in: formData
+        name: amount
+        required: true
+        type: number
+      produces:
+      - application/json
+      responses:
+        "303":
+          description: Редирект
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Не найдено или нет доступа
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "405":
+          description: Method Not Allowed
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - CookieAuth: []
+      summary: Обновить транзакцию
+      tags:
+      - transactions
+  /transactions:
+    get:
+      description: Возвращает список всех транзакций текущего пользователя с фильтрами
+        и пагинацией
+      parameters:
+      - description: Фильтр по банку (kaspi, halyk, cash и т.д.)
+        in: query
+        name: bank
+        type: string
+      - description: Фильтр по типу (Expense, Replenishment и т.д.)
+        in: query
+        name: type
+        type: string
+      - description: Дата от (формат YYYY-MM-DD)
+        in: query
+        name: from
+        type: string
+      - description: Дата до (формат YYYY-MM-DD)
+        in: query
+        name: to
+        type: string
+      - default: 1
+        description: Страница (от 1)
+        in: query
+        name: page
+        type: integer
+      - default: 50
+        description: Лимит (1–200)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - CookieAuth: []
+      summary: Получить все свои транзакции
+      tags:
+      - transactions
 swagger: "2.0"

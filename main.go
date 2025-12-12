@@ -226,6 +226,10 @@ func main() {
 	http.HandleFunc("/parse-pdf", requireAuth(parsePDFHandler))
 	http.HandleFunc("/statements", requireAuth(statementsHandler))
 	http.HandleFunc("/transactions", requireAuth(transactionsHandler))
+	http.HandleFunc("/transaction/create", requireAuth(createTransactionHandler))
+	http.HandleFunc("/transaction/update", requireAuth(updateTransactionHandler))
+	http.HandleFunc("/transaction/delete", requireAuth(deleteTransactionHandler))
+	http.HandleFunc("/transactionstwo", requireAuth(listTransactionsHandler)) // или /api/transactions
 
 	// httpSwagger.Handler принимает URL к doc.json
 	swaggerHandler := httpSwagger.Handler(
@@ -1039,6 +1043,297 @@ func saveToMongoDB(userID primitive.ObjectID, bank string, transactions interfac
 		"transactions_saved": len(normTransactions),
 		"message":            "Выписка успешно сохранена",
 	}
+}
+
+// CREATE — добавление ручной транзакции
+// @Summary Создать ручную транзакцию
+// @Description Добавляет новую транзакцию вручную
+// @Tags transactions
+// @Accept multipart/form-data
+// @Produce json
+// @Param date        formData string true  "Дата (YYYY-MM-DD или DD.MM.YYYY)"
+// @Param bank        formData string true  "kaspi | halyk | cash | other"
+// @Param type        formData string true  "Replenishment | Expense | Payment | Transfers | Purchases"
+// @Param description formData string false "Описание"
+// @Param amount      formData number true  "Сумма (положительная — доход, отрицательная — расход)"
+// @Security CookieAuth
+// @Success 303 {string} string "Редирект на дашборд"
+// @Failure 400 {object} map[string]string "Неверные данные"
+// @Failure 405 {object} map[string]string "Метод не разрешён"
+// @Failure 500 {object} map[string]string "Ошибка сервера"
+// @Router /transaction/create [post]
+func createTransactionHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	userID, _ := getCurrentUserID(r)
+
+	dateStr := r.FormValue("date")
+	amountStr := r.FormValue("amount")
+	bank := r.FormValue("bank")
+	typ := r.FormValue("type")
+	description := strings.TrimSpace(r.FormValue("description"))
+
+	// Парсим дату (формат: 2025-12-12 или 12.12.2025)
+	var date time.Time
+	var err error
+	if strings.Contains(dateStr, "-") {
+		date, err = time.Parse("2006-01-02", dateStr)
+	} else {
+		date, err = time.Parse("02.01.2006", dateStr)
+	}
+	if err != nil {
+		http.Error(w, "Неверный формат даты", http.StatusBadRequest)
+		return
+	}
+
+	amount, err := strconv.ParseFloat(amountStr, 64)
+	if err != nil {
+		http.Error(w, "Неверная сумма", http.StatusBadRequest)
+		return
+	}
+
+	transaction := Transaction{
+		ID:          primitive.NewObjectID(),
+		UserID:      userID,
+		Bank:        bank,
+		Date:        date,
+		Amount:      amount,
+		Type:        typ,
+		Description: description,
+		UploadDate:  time.Now().UTC(),
+		// StatementID оставляем пустым — это ручная транзакция
+	}
+
+	_, err = transactionsCol.InsertOne(context.Background(), transaction)
+	if err != nil {
+		http.Error(w, "Ошибка сохранения", http.StatusInternalServerError)
+		return
+	}
+
+	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+}
+
+// @Summary Обновить транзакцию
+// @Description Редактирование своей транзакции
+// @Tags transactions
+// @Accept multipart/form-data
+// @Produce json
+// @Param id          formData string true  "ID транзакции (24 hex символа)"
+// @Param date        formData string true  "Новая дата"
+// @Param bank        formData string true  "Новый банк"
+// @Param type        formData string true  "Новый тип"
+// @Param description formData string false "Новое описание"
+// @Param amount      formData number true  "Новая сумма"
+// @Security CookieAuth
+// @Success 303 {string} string "Редирект"
+// @Failure 400 {object} map[string]string
+// @Failure 404 {object} map[string]string "Не найдено или нет доступа"
+// @Failure 405 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /transaction/update [post]
+func updateTransactionHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	userID, _ := getCurrentUserID(r)
+	idHex := r.FormValue("id")
+	objID, err := primitive.ObjectIDFromHex(idHex)
+	if err != nil {
+		http.Error(w, "Неверный ID", http.StatusBadRequest)
+		return
+	}
+
+	// Проверяем, что транзакция принадлежит пользователю
+	var tx Transaction
+	err = transactionsCol.FindOne(context.Background(), bson.M{"_id": objID, "user_id": userID}).Decode(&tx)
+	if err != nil {
+		http.Error(w, "Транзакция не найдена или доступ запрещён", http.StatusNotFound)
+		return
+	}
+
+	// Обновляем поля
+	dateStr := r.FormValue("date")
+	amountStr := r.FormValue("amount")
+	bank := r.FormValue("bank")
+	typ := r.FormValue("type")
+	description := strings.TrimSpace(r.FormValue("description"))
+
+	var date time.Time
+	if strings.Contains(dateStr, "-") {
+		date, _ = time.Parse("2006-01-02", dateStr)
+	} else {
+		date, _ = time.Parse("02.01.2006", dateStr)
+	}
+
+	amount, _ := strconv.ParseFloat(amountStr, 64)
+
+	update := bson.M{
+		"$set": bson.M{
+			"date":        date,
+			"bank":        bank,
+			"amount":      amount,
+			"type":        typ,
+			"description": description,
+		},
+	}
+
+	_, err = transactionsCol.UpdateOne(context.Background(), bson.M{"_id": objID}, update)
+	if err != nil {
+		http.Error(w, "Ошибка обновления", http.StatusInternalServerError)
+		return
+	}
+
+	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+}
+
+// DELETE
+// @Summary Удалить транзакцию
+// @Description Удаляет только свою транзакцию
+// @Tags transactions
+// @Accept multipart/form-data
+// @Produce json
+// @Param id formData string true "ID транзакции (24 hex символа)"
+// @Security CookieAuth
+// @Success 303 {string} string "Редирект"
+// @Failure 400 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 405 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /transaction/delete [post]
+func deleteTransactionHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	userID, _ := getCurrentUserID(r)
+	idHex := r.FormValue("id")
+	objID, err := primitive.ObjectIDFromHex(idHex)
+	if err != nil {
+		http.Error(w, "Неверный ID", http.StatusBadRequest)
+		return
+	}
+
+	// Проверка владельца
+	_, err = transactionsCol.DeleteOne(context.Background(), bson.M{"_id": objID, "user_id": userID})
+	if err != nil {
+		http.Error(w, "Не удалось удалить", http.StatusInternalServerError)
+		return
+	}
+
+	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+}
+
+// @Summary Получить все свои транзакции
+// @Description Возвращает список всех транзакций текущего пользователя с фильтрами и пагинацией
+// @Tags transactions
+// @Produce json
+// @Param bank   query string false "Фильтр по банку (kaspi, halyk, cash и т.д.)"
+// @Param type   query string false "Фильтр по типу (Expense, Replenishment и т.д.)"
+// @Param from   query string false "Дата от (формат YYYY-MM-DD)"
+// @Param to     query string false "Дата до (формат YYYY-MM-DD)"
+// @Param page   query int    false "Страница (от 1)" default(1)
+// @Param limit  query int    false "Лимит (1–200)" default(50)
+// @Security CookieAuth
+// @Success 200 {object} map[string]interface{}
+// @Failure 400,401,500 {object} map[string]string
+// @Router /transactions [get]
+func listTransactionsHandler(w http.ResponseWriter, r *http.Request) {
+	userID, err := getCurrentUserID(r)
+	if err != nil {
+		http.Error(w, `{"error":"Не авторизован"}`, http.StatusUnauthorized)
+		return
+	}
+
+	// Базовый запрос — только свои транзакции
+	query := bson.M{"user_id": userID}
+
+	// Фильтр по банку
+	if bank := r.URL.Query().Get("bank"); bank != "" {
+		query["bank"] = bank
+	}
+
+	// Фильтр по типу
+	if typ := r.URL.Query().Get("type"); typ != "" {
+		query["type"] = typ
+	}
+
+	// Фильтр по датам
+	if fromStr := r.URL.Query().Get("from"); fromStr != "" {
+		if t, err := time.Parse("2006-01-02", fromStr); err == nil {
+			if existing, ok := query["date"].(bson.M); ok {
+				existing["$gte"] = t
+			} else {
+				query["date"] = bson.M{"$gte": t}
+			}
+		}
+	}
+
+	if toStr := r.URL.Query().Get("to"); toStr != "" {
+		if t, err := time.Parse("2006-01-02", toStr); err == nil {
+			endOfDay := t.Add(24*time.Hour - time.Second)
+			if existing, ok := query["date"].(bson.M); ok {
+				existing["$lte"] = endOfDay
+			} else {
+				query["date"] = bson.M{"$lte": endOfDay}
+			}
+		}
+	}
+
+	// Пагинация
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit < 1 || limit > 200 {
+		limit = 50
+	}
+	skip := int64((page - 1) * limit)
+
+	ctx := context.Background()
+
+	// Общее количество (для пагинации)
+	total, err := transactionsCol.CountDocuments(ctx, query)
+	if err != nil {
+		http.Error(w, `{"error":"Ошибка сервера"}`, http.StatusInternalServerError)
+		return
+	}
+
+	// Сам запрос
+	cursor, err := transactionsCol.Find(ctx, query,
+		options.Find().
+			SetSort(bson.D{{"date", -1}}).
+			SetLimit(int64(limit)).
+			SetSkip(skip),
+	)
+	if err != nil {
+		http.Error(w, `{"error":"Ошибка запроса"}`, http.StatusInternalServerError)
+		return
+	}
+	defer cursor.Close(ctx)
+
+	var transactions []Transaction
+	if err := cursor.All(ctx, &transactions); err != nil {
+		http.Error(w, `{"error":"Ошибка чтения данных"}`, http.StatusInternalServerError)
+		return
+	}
+
+	// Формируем ответ
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"success":      true,
+		"page":         page,
+		"limit":        limit,
+		"total":        total,
+		"pages":        (total + int64(limit) - 1) / int64(limit),
+		"transactions": formatTransactions(transactions), // у тебя уже есть эта функция
+	})
 }
 
 func determineHalykType(amount float64, description string) string {
